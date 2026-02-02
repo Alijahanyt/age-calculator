@@ -1,160 +1,196 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
-import { Paper, IconButton } from "@mui/material";
-import ShuffleIcon from "@mui/icons-material/Shuffle";
+import React, { useEffect, useState } from "react";
+import { Paper, IconButton, Typography } from "@mui/material";
+import RefreshIcon from "@mui/icons-material/Refresh";
 
-const songs = [
-  {
-    title: "No Surprises",
-    artist: "Radiohead",
-    color: "#2a2f36",
-    album: "https://upload.wikimedia.org/wikipedia/en/1/10/Radiohead-OKComputer.jpg",
-    lyrics: [
-      "A heart that's full up like a landfill",
-      "Such a pretty house and such a pretty garden",
-      "No alarms and no surprises",
-    ],
-  },
-  {
-    title: "Digital Love",
-    artist: "Daft Punk",
-    color: "#1e1c2c",
-    album: "https://upload.wikimedia.org/wikipedia/en/4/4b/Discovery_-_Daft_Punk.png",
-    lyrics: [
-      "Last night I had a dream about you",
-      "In this dream, I'm dancing right beside you",
-      "Digital love, a sweet emotion",
-    ],
-  },
-  {
-    title: "Nightcall",
-    artist: "Kavinsky",
-    color: "#0f1015",
-    album: "https://upload.wikimedia.org/wikipedia/en/6/6e/Kavinsky_OutRun_cover.png",
-    lyrics: [
-      "I'm giving you a nightcall",
-      "To tell you how I feel",
-      "I want to drive you through the night",
-    ],
-  },
-];
+// Helper: generate a random dark background color
+function getRandomDarkColor() {
+  const r = Math.floor(Math.random() * 80); // 0-79
+  const g = Math.floor(Math.random() * 80);
+  const b = Math.floor(Math.random() * 80);
+  return `rgb(${r},${g},${b})`;
+}
 
-export default function MusicVibes() {
-  const [currentSong, setCurrentSong] = useState(songs[0]);
-  const [currentLyric, setCurrentLyric] = useState("");
-  const [lyricVisible, setLyricVisible] = useState(true);
-  const lyricInterval = useRef(null);
-  const cursorRef = useRef(null);
+// Helper: generate a bright color for text
+function getRandomBrightColor() {
+  const r = 150 + Math.floor(Math.random() * 105); // 150-255
+  const g = 150 + Math.floor(Math.random() * 105);
+  const b = 150 + Math.floor(Math.random() * 105);
+  return `rgb(${r},${g},${b})`;
+}
 
-  // Rotate lyrics
+// Fetch a random track from Deezer
+async function fetchRandomTrack() {
+  const letter = String.fromCharCode(97 + Math.floor(Math.random() * 26));
+  const res = await fetch(
+    `https://corsproxy.io/?https://api.deezer.com/search?q=${letter}&limit=50`
+  );
+  const data = await res.json();
+  const tracks = data?.data || [];
+  if (!tracks.length) return null;
+  return tracks[Math.floor(Math.random() * tracks.length)];
+}
+
+// Fetch lyrics from lyrics.ovh
+async function fetchLyrics(artist, title) {
+  try {
+    const res = await fetch(
+      `https://api.lyrics.ovh/v1/${encodeURIComponent(
+        artist
+      )}/${encodeURIComponent(title)}`
+    );
+    const data = await res.json();
+    const lines = (data.lyrics || "").split("\n").filter(Boolean);
+    if (!lines.length) return ["No lyrics available."];
+    return lines;
+  } catch {
+    return ["No lyrics available."];
+  }
+}
+
+// Typewriter effect hook
+function useTypewriter(textArray, speed = 40) {
+  const [displayed, setDisplayed] = useState("");
+  const [index, setIndex] = useState(0);
+
   useEffect(() => {
-    let index = 0;
-    setCurrentLyric(currentSong.lyrics[index]);
-    lyricInterval.current = setInterval(() => {
-      index = (index + 1) % currentSong.lyrics.length;
-      setLyricVisible(false);
-      setTimeout(() => {
-        setCurrentLyric(currentSong.lyrics[index]);
-        setLyricVisible(true);
-      }, 500);
-    }, 5000);
-    return () => clearInterval(lyricInterval.current);
-  }, [currentSong]);
-
-  // Cursor fade
-  useEffect(() => {
-    const handleMouseMove = () => {
-      if (cursorRef.current) {
-        cursorRef.current.style.opacity = 1;
-        clearTimeout(cursorRef.current.timeout);
-        cursorRef.current.timeout = setTimeout(() => {
-          cursorRef.current.style.opacity = 0;
+    if (!textArray || !textArray.length) return;
+    let i = 0;
+    setDisplayed("");
+    const interval = setInterval(() => {
+      const line = textArray[index];
+      setDisplayed((prev) => prev + line[i]);
+      i++;
+      if (i >= line.length) {
+        clearInterval(interval);
+        setTimeout(() => {
+          setIndex((prev) => (prev + 1) % textArray.length);
         }, 1500);
       }
-    };
-    window.addEventListener("mousemove", handleMouseMove);
-    return () => window.removeEventListener("mousemove", handleMouseMove);
+    }, speed);
+    return () => clearInterval(interval);
+  }, [index, textArray, speed]);
+
+  return displayed;
+}
+
+export default function MusicVibeCard() {
+  const [mounted, setMounted] = useState(false);
+  const [track, setTrack] = useState(null);
+  const [lyricsArray, setLyricsArray] = useState([]);
+  const [bgColor, setBgColor] = useState("rgb(15,15,30)");
+  const [textColor, setTextColor] = useState("rgb(255,255,255)");
+
+  useEffect(() => {
+    setMounted(true);
+    loadNewTrack();
   }, []);
 
-  // Shuffle song
-  const shuffleSong = () => {
-    const newSong = songs[Math.floor(Math.random() * songs.length)];
-    setCurrentSong(newSong);
+  const loadNewTrack = async () => {
+    try {
+      const song = await fetchRandomTrack();
+      if (!song) return;
+      setTrack(song);
+
+      const lyrics = await fetchLyrics(song.artist.name, song.title);
+      setLyricsArray(lyrics);
+
+      // Random colors per song
+      setBgColor(getRandomDarkColor());
+      setTextColor(getRandomBrightColor());
+    } catch (err) {
+      console.error("Error fetching song or lyrics:", err);
+      setTrack(null);
+      setLyricsArray(["Could not load track."]);
+    }
   };
+
+  const typedLyrics = useTypewriter(lyricsArray, 40);
+
+  if (!mounted) return null; // prevent SSR mismatch
 
   return (
     <div
-      className="min-h-screen w-full flex flex-col items-center justify-center relative overflow-hidden"
-      style={{ backgroundColor: currentSong.color, transition: "background 1s" }}
+      className="relative w-full h-screen flex items-center justify-center overflow-hidden"
+      style={{
+        background: bgColor,
+        transition: "background 0.8s ease",
+      }}
     >
       {/* Film Grain */}
       <div
-        className="absolute inset-0 pointer-events-none opacity-[0.05] animate-grain"
+        className="absolute inset-0 pointer-events-none opacity-10"
         style={{
-          backgroundImage: `url("data:image/svg+xml;utf8,
-            <svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'>
-              <filter id='n'>
-                <feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4'/>
-              </filter>
-              <rect width='200' height='200' filter='url(%23n)'/>
-            </svg>")`,
+          backgroundImage: `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4'/></filter><rect width='200' height='200' filter='url(%23n)'/></svg>")`,
         }}
       />
 
-      {/* Custom Cursor */}
-      <div
-        ref={cursorRef}
-        className="fixed w-4 h-4 bg-violet-400 rounded-full pointer-events-none transition-opacity duration-300"
-      ></div>
-
-      {/* Album Art with Parallax Drift */}
-      <div className="relative z-10">
-        <img
-          src={currentSong.album}
-          alt={currentSong.title}
-          className="w-80 h-80 object-cover rounded-3xl shadow-2xl transform transition-transform duration-500 hover:scale-105 hover:rotate-1"
-        />
-      </div>
-
-      {/* Lyrics */}
       <Paper
-        elevation={4}
-        className="relative z-20 mt-8 p-6 rounded-3xl max-w-xl w-full text-center"
+        elevation={24}
+        className="relative z-10 flex flex-col items-center gap-10"
         style={{
-          backgroundColor: "rgba(30, 30, 40, 0.8)",
-          backdropFilter: "blur(10px)",
+          minHeight: "65vh",
+          width: "55%",
+          padding: "3rem 2rem",
+          background: "rgba(10,10,30,0.7)",
+          backdropFilter: "blur(28px)",
+          border: "1px solid rgba(255,255,255,0.1)",
+          borderRadius: "2rem",
+          transition: "background 0.8s ease",
         }}
       >
-        <h2 className="text-2xl text-violet-400 font-bold mb-2">
-          {currentSong.title} — {currentSong.artist}
-        </h2>
-        <p
-          className={`text-xl text-white transition-opacity duration-500 ${
-            lyricVisible ? "opacity-100" : "opacity-0"
-          }`}
-        >
-          {currentLyric}
-        </p>
-        <div className="flex justify-center mt-4">
-          <IconButton onClick={shuffleSong} color="secondary">
-            <ShuffleIcon />
-          </IconButton>
-        </div>
-      </Paper>
+        {track ? (
+          <>
+            {/* Album Art */}
+            <div className="w-80 h-80 overflow-hidden rounded-3xl shadow-2xl transition-transform duration-700 hover:scale-105 hover:rotate-1">
+              <img
+                src={track.album.cover_big || track.album.cover_medium}
+                alt={track.title}
+                className="w-full h-full object-cover"
+              />
+            </div>
 
-      {/* Audio Visualizer (Pitch Wave) */}
-      <div className="absolute bottom-8 w-full flex justify-center">
-        <div className="flex items-end gap-1">
-          {[...Array(30)].map((_, i) => (
-            <div
-              key={i}
-              className="w-1 h-4 bg-violet-400 animate-pulse"
-              style={{ animationDelay: `${i * 0.1}s` }}
-            ></div>
-          ))}
-        </div>
-      </div>
+            {/* Track Info */}
+            <Typography
+              variant="h2"
+              className="font-bold text-center tracking-wide"
+              style={{ color: textColor, transition: "color 0.8s ease" }}
+            >
+              {track.title}
+            </Typography>
+            <Typography
+              variant="h4"
+              className="text-center tracking-wide"
+              style={{ color: textColor, transition: "color 0.8s ease" }}
+            >
+              {track.artist.name}
+            </Typography>
+
+            {/* Lyrics */}
+            <Typography
+              className="text-center text-2xl md:text-3xl px-8"
+              style={{ color: textColor, transition: "color 0.8s ease" }}
+            >
+              {typedLyrics}
+            </Typography>
+          </>
+        ) : (
+          <Typography variant="h3" style={{ color: textColor }}>
+            Loading...
+          </Typography>
+        )}
+
+        {/* Refresh Button */}
+        <IconButton
+          onClick={loadNewTrack}
+          size="large"
+          className="hover:text-purple-400 transition-colors duration-500"
+          style={{ color: textColor }}
+        >
+          <RefreshIcon fontSize="inherit" />
+        </IconButton>
+      </Paper>
     </div>
   );
 }
